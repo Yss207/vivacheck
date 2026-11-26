@@ -1,0 +1,12 @@
+VivaCheck Mammoth import hotfix
+
+1. Stop the dev server (Ctrl+C).
+2. Extract this ZIP into the root of your existing project folder (the folder that contains package.json).
+3. Allow app/page.tsx and types/mammoth-browser.d.ts to be replaced.
+4. Restart with: npm run dev
+
+No new package install is required. The Mammoth dependency is already in package.json.
+
+Change made:
+- Use the package-root import `import("mammoth")` rather than the unavailable `mammoth/mammoth.browser` subpath.
+- Type declaration now matches the package-root import.
