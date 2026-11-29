@@ -1,12 +1,23 @@
-VivaCheck Mammoth import hotfix
+VivaCheck — Backward Navigation & State Preservation
 
-1. Stop the dev server (Ctrl+C).
-2. Extract this ZIP into the root of your existing project folder (the folder that contains package.json).
-3. Allow app/page.tsx and types/mammoth-browser.d.ts to be replaced.
-4. Restart with: npm run dev
+Files in this patch:
+- app/page.tsx
+- app/VoiceAnswerInput.tsx
+- types/mammoth-browser.d.ts
 
-No new package install is required. The Mammoth dependency is already in package.json.
+Apply:
+1. Extract this ZIP into the VivaCheck project root (the folder containing package.json).
+2. Allow the included files to replace the matching files.
+3. Restart the development server: npm run dev.
 
-Change made:
-- Use the package-root import `import("mammoth")` rather than the unavailable `mammoth/mammoth.browser` subpath.
-- Type declaration now matches the package-root import.
+What changed:
+- The progress steps are now clickable after their prerequisites have been reached.
+- Step 1 (Your details), Step 2 (Risk review), Step 3 (Interview), and Step 4 (Summary) can be revisited.
+- Incomplete future steps remain disabled, so users cannot skip required work.
+- Previously entered form text and document preview/file metadata remain mounted when navigating away and back.
+- The current interview question, unsent draft answer, submitted turns, and feedback remain available when revisiting the interview.
+- Completed interviews open in read-only review mode when navigating back from the summary.
+- Re-running resume analysis starts a fresh interview session so old questions and answers are not mixed with new results.
+- Existing voice-answer input, speech stop handling, and PDF.js loading-task cleanup are retained.
+
+The project ZIP supplied for this change contained patch source files rather than a complete Next.js project, so run the full project build locally after applying the patch.

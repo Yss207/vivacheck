@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import VoiceAnswerInput from "./VoiceAnswerInput";
 import { useMemo, useRef, useState } from "react";
 import type { AnalysisResult, AnswerEvaluation, InterviewTurn, RiskItem } from "@/lib/types";
 
@@ -282,6 +283,8 @@ export default function Home() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not analyse this resume.");
       setAnalysis(data as AnalysisResult);
+      setCurrentQuestion("");
+      setAnswer("");
       setTurns([]);
       setLatestEvaluation(null);
       setFinalEvaluation(null);
@@ -295,9 +298,14 @@ export default function Home() {
 
   function startInterview() {
     if (!analysis) return;
-    setCurrentQuestion(analysis.openingQuestion);
-    setAnswer("");
-    setLatestEvaluation(null);
+    // Preserve an in-progress or completed interview when returning from an earlier stage.
+    // Only initialise the opening question when the interview has not started yet.
+    if (!currentQuestion) {
+      setCurrentQuestion(analysis.openingQuestion);
+      setAnswer("");
+      setLatestEvaluation(null);
+    }
+    setError("");
     setStage("interview");
   }
 
@@ -351,7 +359,20 @@ export default function Home() {
     setError("");
   }
 
-  const stageIndex = STAGES.indexOf(stage as WorkflowStage);
+  const maxReachedStageIndex = finalEvaluation ? 3 : currentQuestion ? 2 : analysis ? 1 : 0;
+
+  function canVisitStage(target: WorkflowStage) {
+    if (target === "setup") return true;
+    if (target === "radar") return Boolean(analysis);
+    if (target === "interview") return Boolean(analysis && currentQuestion);
+    return Boolean(analysis && finalEvaluation);
+  }
+
+  function navigateToStage(target: WorkflowStage) {
+    if (!canVisitStage(target)) return;
+    setError("");
+    setStage(target);
+  }
 
   if (stage === "landing") {
     return <Landing onStart={() => setStage("setup")} />;
@@ -378,18 +399,41 @@ export default function Home() {
         </section>
 
         <nav className="stage-nav" aria-label="Your progress">
-          {STAGES.map((item, index) => (
-            <div className={`stage-item ${stage === item ? "active" : ""} ${index < stageIndex ? "complete" : ""}`} key={item}>
-              <span className="stage-index">{index < stageIndex ? "✓" : `0${index + 1}`}</span>
-              <span>{STAGE_LABELS[index]}</span>
-            </div>
-          ))}
+          {STAGES.map((item, index) => {
+            const available = canVisitStage(item);
+            const completed = index < maxReachedStageIndex;
+            return (
+              <button
+                type="button"
+                className={`stage-item ${stage === item ? "active" : ""} ${completed ? "complete" : ""}`}
+                key={item}
+                onClick={() => navigateToStage(item)}
+                disabled={!available}
+                aria-current={stage === item ? "step" : undefined}
+                aria-label={`${available ? "Go to" : "Complete the previous step to unlock"} ${STAGE_LABELS[index]}`}
+                title={available ? `Return to ${STAGE_LABELS[index]}` : "Complete the previous step to unlock this section"}
+                style={{
+                  appearance: "none",
+                  background: "transparent",
+                  border: 0,
+                  color: "inherit",
+                  font: "inherit",
+                  textAlign: "left",
+                  padding: 0,
+                  cursor: available ? "pointer" : "not-allowed",
+                  opacity: available ? 1 : 0.48,
+                }}
+              >
+                <span className="stage-index">{completed ? "✓" : `0${index + 1}`}</span>
+                <span>{STAGE_LABELS[index]}</span>
+              </button>
+            );
+          })}
         </nav>
 
         {error && <div className="error-banner" role="alert"><span>!</span>{error}</div>}
 
-        {stage === "setup" && (
-          <section className="setup-layout">
+        <section className="setup-layout" hidden={stage !== "setup"} style={stage !== "setup" ? { display: "none" } : undefined}>
             <div className="panel form-panel">
               <div className="panel-heading">
                 <div><div className="section-kicker">START HERE</div><h2>Give us the context.</h2></div>
@@ -442,10 +486,9 @@ export default function Home() {
               <div className="aside-footnote"><span className="footnote-mark">“</span><p>The goal isn't to sound impressive. It's to explain what you actually built.</p></div>
             </aside>
           </section>
-        )}
 
-        {stage === "radar" && analysis && (
-          <section className="results-layout">
+        {analysis && (
+          <section className="results-layout" hidden={stage !== "radar"} style={stage !== "radar" ? { display: "none" } : undefined}>
             <div className="panel results-panel">
               <div className="panel-heading results-heading">
                 <div><div className="section-kicker">YOUR DIAGNOSTIC</div><h2>Claims worth preparing for.</h2></div>
@@ -472,8 +515,8 @@ export default function Home() {
           </section>
         )}
 
-        {stage === "interview" && analysis && (
-          <section className="interview-layout">
+        {analysis && currentQuestion && (
+          <section className="interview-layout" hidden={stage !== "interview"} style={stage !== "interview" ? { display: "none" } : undefined}>
             <div className="panel interview-panel">
               <div className="interview-heading">
                 <div><div className="section-kicker">LIVE INTERVIEW</div><h2>Take your time. Be precise.</h2></div>
@@ -482,16 +525,50 @@ export default function Home() {
 
               {latestEvaluation && <FeedbackSummary evaluation={latestEvaluation} />}
 
+              {turns.length > 0 && (
+                <details className="turn-review interview-history">
+                  <summary>
+                    <span className="turn-number">↶</span>
+                    <span className="turn-question">Review previous answers ({turns.length})</span>
+                    <span className="verdict">{averageScore.toFixed(1)}/5 avg.</span>
+                  </summary>
+                  <div className="interview-history-list">
+                    {turns.map((turn, index) => (
+                      <div className="interview-history-item" key={`${index}-${turn.question}`}>
+                        <span className="field-caption">QUESTION 0{index + 1}</span>
+                        <p><strong>{turn.question}</strong></p>
+                        <span className="field-caption">YOUR ANSWER</span>
+                        <p>{turn.answer}</p>
+                        <p>{turn.evaluation.evidenceAssessment}</p>
+                        <span className={`verdict verdict-${turn.evaluation.verdict}`}>{turn.evaluation.score}/5</span>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              )}
+
               <div className="question-card">
                 <div className="question-meta"><span className="interviewer-avatar">V</span><span>VIVACHECK <i>·</i> INTERVIEWER</span><span className="live-indicator"><b /> LIVE</span></div>
                 <h3>{currentQuestion}</h3>
               </div>
 
-              <div className="answer-block">
-                <div className="field-heading"><label htmlFor="answer">Your answer</label><span className="answer-hint">Be specific. No need to sound rehearsed.</span></div>
-                <textarea id="answer" className="text-input answer-input" placeholder="Explain what you did, how it worked, and why you made those decisions…" value={answer} onChange={(e) => setAnswer(e.target.value)} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") void submitAnswer(); }} />
-                <div className="answer-actions"><span>Ctrl + Enter to submit</span><button className="primary-button" onClick={submitAnswer} disabled={loading || answer.trim().length < 12}>{loading ? <><span className="spinner" /> Reviewing</> : <>Submit answer <span>→</span></>}</button></div>
-              </div>
+              {finalEvaluation ? (
+                <div className="aside-card note-card" role="status">
+                  <strong>Interview completed</strong>
+                  <p>This session is in review mode. Your answers and feedback are preserved in the summary and the history above.</p>
+                </div>
+              ) : (
+                <div className="answer-block">
+                  <div className="field-heading"><label htmlFor="answer">Your answer</label><span className="answer-hint">Be specific. No need to sound rehearsed.</span></div>
+                  <VoiceAnswerInput
+                    value={answer}
+                    onChange={setAnswer}
+                    onSubmit={submitAnswer}
+                    disabled={loading}
+                    language="en-IN"
+                  />
+                </div>
+              )}
             </div>
 
             <aside className="interview-sidebar">
@@ -509,8 +586,8 @@ export default function Home() {
           </section>
         )}
 
-        {stage === "report" && analysis && finalEvaluation && (
-          <section className="report-layout">
+        {analysis && finalEvaluation && (
+          <section className="report-layout" hidden={stage !== "report"} style={stage !== "report" ? { display: "none" } : undefined}>
             <div className="panel report-hero">
               <div className="section-kicker">SESSION COMPLETE</div>
               <div className="report-hero-row"><div><h2>Your interview, reviewed.</h2><p>{finalEvaluation.overallSummary || "Your session is complete. Use the priorities below to prepare for the real interview."}</p></div><div className="score-block"><strong>{averageScore.toFixed(1)}</strong><span>AVERAGE / 5</span></div></div>
